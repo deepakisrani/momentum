@@ -72,20 +72,23 @@ export async function getMesoExport(userId: string, mesoId: string | null) {
   return { rows: flattenMesoQuery(sessions), sessions }
 }
 
-export function getAnalyticsSessions(userId: string, from: string, until: string) {
-  return readSessions(userId, { from, until })
+export function getAnalyticsSessions(userId: string, from: string | undefined, until: string, mesoId?: string | null) {
+  return readSessions(userId, { from, until, mesoId })
 }
 
-async function readSessions(userId: string, scope: { mesoId: string | null } | { from: string; until: string }) {
+async function readSessions(userId: string, scope: { mesoId?: string | null; from?: string; until?: string }) {
   const sessions: QSession[] = []
   const pageSize = 500
   for (let first = 0; ; first += pageSize) {
     const query = supabase.from('workout_session').select(
       'id, started_at, meso_id, microcycle_id, is_deload, meso_day_id, meso_day ( label ), session_exercise ( exercise_id, order_index, exercise ( name, muscle_group ), logged_set ( set_index, set_segment ( segment_index, weight, reps, rir ) ) )',
     ).eq('user_id', userId).eq('status', 'completed').order('started_at').order('id')
-    const filtered = 'mesoId' in scope
-      ? scope.mesoId === null ? query.is('meso_id', null) : query.eq('meso_id', scope.mesoId)
-      : query.gte('started_at', scope.from).lt('started_at', scope.until)
+    let filtered = query
+    if (scope.mesoId !== undefined) {
+      filtered = scope.mesoId === null ? filtered.is('meso_id', null) : filtered.eq('meso_id', scope.mesoId)
+    }
+    if (scope.from) filtered = filtered.gte('started_at', scope.from)
+    if (scope.until) filtered = filtered.lt('started_at', scope.until)
     const { data, error } = await filtered.range(first, first + pageSize - 1)
     if (error) throw error
     const page = (data ?? []) as unknown as QSession[]

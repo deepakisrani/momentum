@@ -214,6 +214,7 @@
   "history.weekAgo": "week ago",
   "history.weeksAgo": "weeks ago",
   "progress.title": "Progress",
+  "analytics.title": "Training analytics",
   "progress.empty": "No exercises trained yet.",
   "progress.search": "Search exercises",
   "progress.notEnoughData": "Not enough data yet — log a couple more sessions.",

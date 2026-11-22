@@ -16,6 +16,7 @@ import { EditStatsPage } from './features/profile/EditStatsPage'
 import { HistoryPage } from './features/history/HistoryPage'
 import { SessionHistoryDetailPage } from './features/history/SessionHistoryDetailPage'
 import { ProgressPage } from './features/progress/ProgressPage'
+import { AnalyticsPage } from './features/progress/AnalyticsPage'
 import { ExerciseProgressPage } from './features/progress/ExerciseProgressPage'
 import { NutritionPage } from './features/nutrition/NutritionPage'
 import { NotesPage } from './features/notes/NotesPage'
@@ -46,6 +47,7 @@ export default function App() {
                   <Route path="/history" element={<HistoryPage />} />
                   <Route path="/history/:sessionId" element={<SessionHistoryDetailPage />} />
                   <Route path="/progress" element={<ProgressPage />} />
+                  <Route path="/analytics" element={<AnalyticsPage />} />
                   <Route path="/progress/:exerciseId" element={<ExerciseProgressPage />} />
                   <Route path="/nutrition" element={<NutritionPage />} />
                   <Route path="/notes" element={<NotesPage />} />

@@ -4,8 +4,12 @@ import { listNotes } from './noteRepo'
 import { dailyHealthByDate } from '../domain/dailyHealth'
 import { ANALYTICS_VERSION, calendarDate, precedingWorkoutContext, recoveryMetrics, trainingMetrics } from '../domain/trainingAnalytics'
 
+export type AnalyticsScope = { kind: 'recent' } | { kind: 'unassigned' }
+  | { kind: 'meso'; mesoId: string; name: string; active: boolean }
+
 export async function getTrainingAnalytics(
-  userId: string, through: string, timeZone: string, sleepTargetMinutes: number,
+  userId: string, cutoff: string, timeZone: string, sleepTargetMinutes: number,
+  scope: AnalyticsScope = { kind: 'recent' },
   { windows = [3, 7, 14, 28], reducedVolumeRatio = 0.7 }:
     { windows?: number[]; reducedVolumeRatio?: number } = {},
 ) {
@@ -16,17 +20,16 @@ export async function getTrainingAnalytics(
     throw new Error('Reduced-volume ratio must be between zero and one')
   }
   const historyDays = Math.max(...windows) * 2
-  const from = calendarDate(through, 1 - historyDays)
-  const until = calendarDate(through, 1)
+  const recentFrom = calendarDate(cutoff, 1 - historyDays)
   const dayFormatter = new Intl.DateTimeFormat('sv-SE', { timeZone, year: 'numeric', month: '2-digit', day: '2-digit' })
-  const [sessions, health, notes] = await Promise.all([
-    getAnalyticsSessions(userId, `${calendarDate(from, -1)}T00:00:00Z`, `${calendarDate(until, 1)}T00:00:00Z`),
-    getDailyHealthData(userId, calendarDate(from, -3), through),
+  const [sessions, notes] = await Promise.all([
+    getAnalyticsSessions(userId, scope.kind === 'recent' ? `${calendarDate(recentFrom, -1)}T00:00:00Z` : undefined,
+      `${calendarDate(cutoff, 2)}T00:00:00Z`, scope.kind === 'meso' ? scope.mesoId : scope.kind === 'unassigned' ? null : undefined),
     listNotes(userId),
   ])
   const workouts = sessions.flatMap((session) => {
     const day = dayFormatter.format(new Date(session.started_at))
-    if (!session.id || day < from || day > through) return []
+    if (!session.id || (scope.kind === 'recent' && day < recentFrom) || day > cutoff) return []
     return [{
       id: session.id, day, startedAt: session.started_at, mesoId: session.meso_id ?? null,
       microcycleId: session.microcycle_id ?? null, deload: session.is_deload,
@@ -40,9 +43,18 @@ export async function getTrainingAnalytics(
       }] : []),
     }]
   })
+  const workoutDays = workouts.map((workout) => workout.day).sort()
+  const firstWorkout = workoutDays[0]
+  const lastWorkout = workoutDays[workoutDays.length - 1]
+  const through = lastWorkout && (scope.kind === 'unassigned' || (scope.kind === 'meso' && !scope.active))
+    ? lastWorkout : cutoff
+  const from = scope.kind === 'recent' ? recentFrom : firstWorkout ?? through
+  const recoveryFrom = calendarDate(through, 1 - historyDays)
+  const contextFrom = calendarDate(from, -3)
+  const health = await getDailyHealthData(userId, recoveryFrom < contextFrom ? recoveryFrom : contextFrom, through)
   const healthOn = dailyHealthByDate(health)
   const days = Array.from({ length: historyDays }, (_, index) => {
-    const day = calendarDate(from, index)
+    const day = calendarDate(recoveryFrom, index)
     const row = healthOn(day)
     return {
       day, sleepMinutes: row.asleep ?? undefined, weightKg: row.weight, steps: row.steps,
@@ -60,7 +72,7 @@ export async function getTrainingAnalytics(
     id, body, exerciseIds, sessionId: session_id, createdAt: created_at,
   }))
   return {
-    version: ANALYTICS_VERSION, timeZone, range: { from, through },
+    version: ANALYTICS_VERSION, timeZone, scope, cutoff, range: { from, through },
     settings: { windows, sleepTargetMinutes, reducedVolumeRatio },
     training: trainingMetrics(workouts, { from, through, reducedVolumeRatio }),
     recovery: recoveryMetrics(days, through, { windows, sleepTargetMinutes }),

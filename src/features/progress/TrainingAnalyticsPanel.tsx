@@ -1,5 +1,8 @@
 import { useEffect, useState } from 'react'
-import { getTrainingAnalytics } from '../../data/analyticsRepo'
+import { getTrainingAnalytics, type AnalyticsScope } from '../../data/analyticsRepo'
+import { listMesosForHistory } from '../../data/mesoRepo'
+import { countCompletedSessions } from '../../data/sessionRepo'
+import { defaultHistoryScope, historyScopeOptions, scopeKey } from '../history/historyScope'
 import { localIsoDate } from '../history/historyFormat'
 import { calendarDate } from '../../domain/trainingAnalytics'
 import { downloadTextFile } from '../../lib/download'
@@ -15,41 +18,72 @@ const labels: Record<string, string> = {
   'steps.mean_count': 'Average steps',
   'heart_rate.mean_daily_bpm': 'Average heart rate',
 }
+const recent: AnalyticsScope = { kind: 'recent' }
+const analyticsScopeKey = (scope: AnalyticsScope) => scope.kind === 'recent' ? 'recent' : scopeKey(scope)
 
 export function TrainingAnalyticsPanel({ userId }: { userId: string }) {
   const latest = calendarDate(localIsoDate(new Date().toISOString()), -1)
   const [through, setThrough] = useState(latest)
-  const [open, setOpen] = useState(false)
+  const [options, setOptions] = useState<AnalyticsScope[]>([])
+  const [scope, setScope] = useState<AnalyticsScope | null>(null)
   const [target, setTarget] = useState('480')
   const [report, setReport] = useState<Awaited<ReturnType<typeof getTrainingAnalytics>> | null>(null)
   const [error, setError] = useState('')
+  const [scopeError, setScopeError] = useState(false)
   const targetMinutes = Number(target)
   const targetValid = Number.isInteger(targetMinutes) && targetMinutes > 0 && targetMinutes <= 1440
   useEffect(() => {
-    if (!open || !userId || !targetValid) return
+    if (!userId) return
     let active = true
+    void Promise.all([listMesosForHistory(userId), countCompletedSessions(userId, null)]).then(([mesos, count]) => {
+      if (!active) return
+      const byId = new Map(mesos.map((meso) => [meso.id, meso]))
+      const available = historyScopeOptions(mesos, count > 0).map(({ scope }): AnalyticsScope => {
+        if (scope.kind === 'unassigned') return scope
+        const meso = byId.get(scope.mesoId)!
+        return { ...scope, name: meso.name, active: meso.is_active }
+      })
+      const preferred = defaultHistoryScope(mesos, count > 0)
+      setOptions([...available, recent])
+      setScope(available.find((option) => preferred && analyticsScopeKey(option) === scopeKey(preferred)) ?? recent)
+    }).catch(() => { if (active) setScopeError(true) })
+    return () => { active = false }
+  }, [userId])
+  useEffect(() => {
+    if (!scope || !userId || !targetValid) return
+    let active = true
+    setError('')
     const timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone
-    void getTrainingAnalytics(userId, through, timeZone, targetMinutes).then((data) => {
+    void getTrainingAnalytics(userId, through, timeZone, targetMinutes, scope).then((data) => {
       if (active) { setReport(data); setError('') }
     }).catch(() => { if (active) setError('Could not load training analytics.') })
     return () => { active = false }
-  }, [open, userId, through, targetMinutes, targetValid])
-  const current = targetValid && report?.range.through === through && report.settings.sleepTargetMinutes === targetMinutes ? report : null
+  }, [scope, userId, through, targetMinutes, targetValid])
+  const current = targetValid && scope && report?.cutoff === through && analyticsScopeKey(report.scope) === analyticsScopeKey(scope)
+    && report.settings.sleepTargetMinutes === targetMinutes ? report : null
   const matched = current?.training.matchedRepObservations.filter((row) => row.previousReps !== null).slice(-8).reverse()
   async function exportReport() {
     if (!current) return
     try {
-      await downloadTextFile(`momentum-analytics-${through}.json`, JSON.stringify(current, null, 2), 'application/json')
+      const label = current.scope.kind === 'meso' ? current.scope.name : current.scope.kind
+      const slug = label.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'meso'
+      await downloadTextFile(`momentum-analytics-${slug}-${current.range.through}.json`, JSON.stringify(current, null, 2), 'application/json')
     } catch {
       setError('Could not export training analytics.')
     }
   }
   return (
-    <details onToggle={(event) => setOpen(event.currentTarget.open)}
-      className="rounded-xl border border-slate-200 p-4 dark:border-slate-800">
-      <summary className="cursor-pointer font-semibold">Training analytics</summary>
+    <section className="rounded-xl border border-slate-200 p-4 dark:border-slate-800">
       <div className="mt-4 space-y-4">
         <div className="flex flex-wrap items-end gap-3 text-sm">
+          {scope && <label>Training block <select value={analyticsScopeKey(scope)} onChange={(event) => {
+            const next = options.find((option) => analyticsScopeKey(option) === event.target.value)
+            if (next) setScope(next)
+          }} className="rounded border bg-white p-1 dark:bg-[#1b2030]">
+            {options.map((option) => <option key={analyticsScopeKey(option)} value={analyticsScopeKey(option)}>
+              {option.kind === 'meso' ? option.name : option.kind === 'unassigned' ? 'Unassigned' : 'Recent training'}
+            </option>)}
+          </select></label>}
           <label>Through <input type="date" max={latest} value={through}
             onChange={(event) => { if (event.target.value) setThrough(event.target.value) }} className="rounded border bg-transparent p-1" /></label>
           <label>Sleep target (minutes) <input type="number" min="1" max="1440" value={target}
@@ -58,9 +92,11 @@ export function TrainingAnalyticsPanel({ userId }: { userId: string }) {
             className="rounded bg-brand-700 px-3 py-1.5 text-white disabled:opacity-50">Export analytics JSON</button>
         </div>
         {error && <p role="alert" className="text-sm text-red-500">{error}</p>}
+        {scopeError && <p role="alert" className="text-sm text-red-500">Could not load your training blocks.</p>}
         {!targetValid && <p role="status" className="text-sm">Enter a sleep target from 1 to 1440 minutes.</p>}
-        {targetValid && !current && !error && <p role="status" className="text-sm">Loading training analytics…</p>}
+        {targetValid && !current && !error && !scopeError && <p role="status" className="text-sm">Loading training analytics…</p>}
         {current && <>
+          <p className="text-sm text-slate-500">Training from {current.range.from} through {current.range.through}. Recovery windows end on {current.range.through}.</p>
           <section>
             <h2 className="font-semibold">Weekly training</h2>
             {current.training.sessions.length === 0 && <p className="text-sm">No completed workouts in this date range.</p>}
@@ -103,6 +139,6 @@ export function TrainingAnalyticsPanel({ userId }: { userId: string }) {
           </section>}
         </>}
       </div>
-    </details>
+    </section>
   )
 }

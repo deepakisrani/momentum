@@ -16,6 +16,7 @@ function titleKey(path: string): string | null {
   if (path === '/history') return 'history.title'
   if (path.startsWith('/history/')) return 'history.sessionTitle'
   if (path === '/progress') return 'progress.title'
+  if (path === '/analytics') return 'analytics.title'
   if (path.startsWith('/progress/')) return 'progress.title'
   if (path === '/nutrition') return 'nutrition.title'
   if (path === '/notes') return 'nav.notes'
