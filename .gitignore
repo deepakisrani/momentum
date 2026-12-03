@@ -10,6 +10,9 @@ lerna-debug.log*
 node_modules
 dist
 dist-android
+*.jks
+*.keystore
+*.p12
 dist-ssr
 *.local
 .env*.local

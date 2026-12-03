@@ -1,0 +1,94 @@
+name: Build Android Release
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Android version, such as 1.1.0
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: android-release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    if: github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Validate Release Version
+        env:
+          MOMENTUM_VERSION_NAME: ${{ inputs.version }}
+        run: |
+          if [[ ! "$MOMENTUM_VERSION_NAME" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]; then
+            echo "::error::Enter a version such as 1.1.0."
+            exit 1
+          fi
+          if git show-ref --verify --quiet "refs/tags/android-v$MOMENTUM_VERSION_NAME"; then
+            echo "::error::An Android tag already exists for this version."
+            exit 1
+          fi
+          echo "MOMENTUM_VERSION_NAME=$MOMENTUM_VERSION_NAME" >> "$GITHUB_ENV"
+          echo "MOMENTUM_VERSION_CODE=$((GITHUB_RUN_NUMBER + 1))" >> "$GITHUB_ENV"
+      - run: npm ci
+      - name: Build Android Bundle
+        env:
+          VITE_SUPABASE_URL: ${{ vars.VITE_SUPABASE_URL || secrets.VITE_SUPABASE_URL }}
+          VITE_SUPABASE_PUBLISHABLE_KEY: ${{ vars.VITE_SUPABASE_PUBLISHABLE_KEY || secrets.VITE_SUPABASE_PUBLISHABLE_KEY }}
+          VITE_LOCAL_SUPABASE: 'false'
+        run: |
+          if [[ ! "$VITE_SUPABASE_URL" =~ ^https:// || -z "$VITE_SUPABASE_PUBLISHABLE_KEY" ]]; then
+            echo "::error::Configure the production Supabase HTTPS URL and publishable key."
+            exit 1
+          fi
+          npm run android:sync
+      - name: Build Release APK
+        run: |
+          sdkmanager 'platforms;android-36' 'build-tools;35.0.0'
+          bash android/gradlew -p android :app:assembleRelease --no-daemon
+      - name: Sign and Verify APK
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          : "${ANDROID_KEYSTORE_BASE64:?Missing Android keystore secret}"
+          : "${ANDROID_KEYSTORE_PASSWORD:?Missing Android keystore password secret}"
+          : "${ANDROID_KEY_ALIAS:?Missing Android key alias secret}"
+          : "${ANDROID_KEY_PASSWORD:?Missing Android key password secret}"
+          umask 077
+          keystore=$(mktemp)
+          trap 'rm -f "$keystore"' EXIT
+          printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 --decode > "$keystore"
+          tools="$ANDROID_HOME/build-tools/35.0.0"
+          "$tools/zipalign" -P 16 -f 4 android/app/build/outputs/apk/release/app-release-unsigned.apk "$RUNNER_TEMP/momentum-aligned.apk"
+          "$tools/apksigner" sign --ks "$keystore" --ks-key-alias "$ANDROID_KEY_ALIAS" \
+            --ks-pass env:ANDROID_KEYSTORE_PASSWORD --key-pass env:ANDROID_KEY_PASSWORD \
+            --out "$RUNNER_TEMP/Momentum.apk" "$RUNNER_TEMP/momentum-aligned.apk"
+          "$tools/apksigner" verify "$RUNNER_TEMP/Momentum.apk"
+      - name: Create Draft Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "android-v$MOMENTUM_VERSION_NAME" "$RUNNER_TEMP/Momentum.apk" \
+            --draft --target "$GITHUB_SHA" --title "Momentum Android $MOMENTUM_VERSION_NAME" --generate-notes
