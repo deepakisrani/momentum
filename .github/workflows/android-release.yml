@@ -71,12 +71,11 @@ jobs:
         env:
           ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
-          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_ALIAS: ${{ vars.ANDROID_KEY_ALIAS || 'momentum' }}
           ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
           : "${ANDROID_KEYSTORE_BASE64:?Missing Android keystore secret}"
           : "${ANDROID_KEYSTORE_PASSWORD:?Missing Android keystore password secret}"
-          : "${ANDROID_KEY_ALIAS:?Missing Android key alias secret}"
           : "${ANDROID_KEY_PASSWORD:?Missing Android key password secret}"
           umask 077
           keystore=$(mktemp)
@@ -92,5 +91,6 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "android-v$MOMENTUM_VERSION_NAME" "$RUNNER_TEMP/Momentum.apk" \
-            --draft --target "$GITHUB_SHA" --title "Momentum Android $MOMENTUM_VERSION_NAME" --generate-notes
+          draft_url=$(gh release create "android-v$MOMENTUM_VERSION_NAME" "$RUNNER_TEMP/Momentum.apk" \
+            --draft --target "$GITHUB_SHA" --title "Momentum Android $MOMENTUM_VERSION_NAME" --generate-notes)
+          printf '[Open Momentum Android %s Draft](%s)\n' "$MOMENTUM_VERSION_NAME" "$draft_url" >> "$GITHUB_STEP_SUMMARY"

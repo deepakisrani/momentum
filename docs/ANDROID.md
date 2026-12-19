@@ -23,8 +23,8 @@ For local Supabase over USB, start Docker Desktop and run `npm run dev:local`. C
 The **Build Android Release** workflow runs manually from the default branch. It uses the same production Supabase settings as the PWA and attaches `Momentum.apk` to a draft release. Review and publish the draft when ready.
 
 1. Generate a dedicated Android signing key in a password-protected keystore outside the repository. Keep a backup of the keystore and passwords.
-2. In **Settings → Secrets and variables → Actions**, add `ANDROID_KEYSTORE_BASE64` (the Base64-encoded keystore), `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, and `ANDROID_KEY_PASSWORD`. Use the keystore password again if the key uses the same password.
-3. Run **Actions → Build Android Release → Run workflow** and enter a version such as `1.1.0`. Review the release notes before publishing.
+2. In **Settings → Secrets and variables → Actions**, add `ANDROID_KEYSTORE_BASE64` (the Base64-encoded keystore), `ANDROID_KEYSTORE_PASSWORD`, and `ANDROID_KEY_PASSWORD`. Use the keystore password again if the key uses the same password. The workflow defaults to the `momentum` alias. For a different alias, set the `ANDROID_KEY_ALIAS` repository variable. Remove any old secret with that name so GitHub stops masking the repository name in release links.
+3. Run **Actions → Build Android Release → Run workflow** and enter a version such as `1.1.0`. Open the draft link in the run summary and review the release notes before publishing.
 4. On your phone, download `Momentum.apk` from [Releases](https://github.com/deepakisrani/momentum/releases). A debug-signed Momentum installation needs a one-time uninstall before installing the release-signed APK. That clears device-local app state. Sign in again to access your Supabase account. Future APKs signed with the same release key can update in place.
 
 ## What sync and export include
