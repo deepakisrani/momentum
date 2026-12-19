@@ -3,6 +3,8 @@
 Momentum is a workout-planning and training-log PWA built with React, TypeScript, Vite, and
 Supabase.
 
+[Download for Android](https://github.com/deepakisrani/momentum/releases/latest/download/Momentum.apk)
+
 ## Development
 
 For the hosted Supabase project, copy `.env.example` to `.env.local` and add the project URL and
