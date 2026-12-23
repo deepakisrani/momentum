@@ -9,6 +9,7 @@ import androidx.health.connect.client.records.LeanBodyMassRecord
 import androidx.health.connect.client.records.Record
 import androidx.health.connect.client.records.SleepSessionRecord
 import androidx.health.connect.client.records.WeightRecord
+import androidx.health.connect.client.records.metadata.DataOrigin
 import androidx.health.connect.client.records.StepsRecord
 import androidx.health.connect.client.records.HeartRateRecord
 import androidx.health.connect.client.request.AggregateGroupByPeriodRequest
@@ -70,6 +71,26 @@ class MomentumAndroidPlugin : Plugin() {
         val type = requireNotNull(recordTypes[call.getString("type")])
         val token = HealthConnectClient.getOrCreate(context).getChangesToken(ChangesTokenRequest(setOf(type)))
         JSObject().put("token", token)
+    }
+
+    // A read-only comparison. Never replace the standard aggregate with one source.
+    @PluginMethod
+    fun compareSteps(call: PluginCall) = runCall(call) {
+        val day = LocalDate.parse(requireNotNull(call.getString("day")))
+        val client = HealthConnectClient.getOrCreate(context)
+        suspend fun total(origins: Set<DataOrigin>): Long? {
+            val buckets = client.aggregateGroupByPeriod(
+                AggregateGroupByPeriodRequest(
+                    metrics = setOf(StepsRecord.COUNT_TOTAL),
+                    timeRangeFilter = TimeRangeFilter.between(day.atStartOfDay(), day.plusDays(1).atStartOfDay()),
+                    timeRangeSlicer = Period.ofDays(1),
+                    dataOriginFilter = origins,
+                )
+            )
+            return buckets.firstOrNull()?.result?.get(StepsRecord.COUNT_TOTAL)
+        }
+        JSObject().put("combined", total(emptySet()) ?: JSONObject.NULL)
+            .put("samsung", total(setOf(DataOrigin("com.sec.android.app.shealth"))) ?: JSONObject.NULL)
     }
 
     @PluginMethod

@@ -1,4 +1,5 @@
 import { applyDailyHealth, applyHealthChanges, getHealthSyncState, type HealthType } from '../../data/healthRepo'
+import { autoKey } from './healthAutoSync'
 import { momentumAndroid } from '../../lib/momentumAndroid'
 
 export function healthInstallationId() {
@@ -32,6 +33,7 @@ export async function syncHealthConnect(userId: string, installation: string, ty
         failed.push(type)
       }
     }
+    if (types.length && !failed.length) localStorage.setItem(autoKey(userId) + ':last', String(Date.now()))
     return { failed, recovered }
   } finally {
     inFlight = false
