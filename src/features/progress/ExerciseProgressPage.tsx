@@ -9,6 +9,7 @@ import { getExerciseSetRows } from '../../data/progressRepo'
 import { summarizeSessions, type ProgressionPoint } from '../../domain/progressMetrics'
 import { LineChart } from '../../components/charts/LineChart'
 import { useChartCurve } from '../../prefs/chartPref'
+import { RestProgress } from './RestProgress'
 import { shortDate } from '../history/historyFormat'
 
 type Metric = 'e1rm' | 'volume'
@@ -88,6 +89,10 @@ export function ExerciseProgressPage() {
             {chartPoints.length < 2 && <p className="text-sm text-slate-500 dark:text-slate-400">{t('progress.notEnoughData')}</p>}
           </>
         )}
+        {exerciseId && userId && points && <RestProgress
+          key={[userId, exerciseId, range, activeMesoId].join('/')}
+          userId={userId} exerciseId={exerciseId} mesoId={range === 'meso' ? activeMesoId ?? undefined : undefined}
+        />}
       </div>
     </div>
   )

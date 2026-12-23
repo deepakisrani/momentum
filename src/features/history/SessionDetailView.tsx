@@ -1,3 +1,4 @@
+import { clockTime, workoutRest } from './restMetrics'
 import { setIntervals } from './setIntervals'
 import { useT } from '../../i18n/I18nProvider'
 import { useUnits } from '../profile/useUnits'
@@ -18,6 +19,7 @@ export function SessionDetailView({ full, exercisesById }: {
   const logged = exercises.filter((se) => se.sets.length > 0)
 
   const intervals = setIntervals(logged)
+  const stats = workoutRest(logged, Date.parse(session.ended_at ?? '') - Date.parse(session.started_at))
   const showRest = [...intervals.values()].some(row => row.sameExerciseMs != null)
 
   return (
@@ -29,6 +31,18 @@ export function SessionDetailView({ full, exercisesById }: {
           <span className="rounded bg-brand-600 px-1.5 py-0.5 text-[10px] font-bold text-white">{t('history.deload')}</span>
         )}
       </div>
+      {logged.length > 0 && <section className="rounded-xl bg-slate-50 p-3 text-sm dark:bg-[#1b2030]">
+        <h2 className="mb-2 font-semibold">{t('rest.summary')}</h2>
+        <dl className="grid grid-cols-[1fr_auto] gap-1 tabular-nums">
+          {stats.medianMs != null && <><dt>{t('rest.typical')}</dt><dd>{clockTime(stats.medianMs)}</dd></>}
+          {stats.longestMs != null && <><dt>{t('rest.longest')}</dt><dd>{clockTime(stats.longestMs)}</dd></>}
+          {stats.density != null && <><dt>{t('rest.density')}</dt><dd>{stats.density.toFixed(1)}</dd></>}
+        </dl>
+        {stats.pairs.length > 0 && <div className="mt-2">
+          <h3 className="font-medium">{t('rest.pairs')}</h3>
+          {stats.pairs.map(pair => <p key={pair.join(',')}>{pair.map(id => exercisesById[id]?.name ?? '—').join(' + ')}</p>)}
+        </div>}
+      </section>}
       {showRest && <p className="text-xs text-slate-500 dark:text-slate-400">{t('history.restHint')}</p>}
       {logged.map((se) => {
         const ex = exercisesById[se.exercise_id]

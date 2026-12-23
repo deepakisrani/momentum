@@ -51,3 +51,15 @@ export async function getExerciseSetRows(
     return { sessionId: ws.id, date: ws.started_at, weight: r.weight, reps: r.reps }
   })
 }
+
+// Filter by the target exercise but retain sibling sets to identify intervening work.
+export async function getRestSessions(userId: string, exerciseId: string, mesoId?: string) {
+  let query = supabase.from('workout_session')
+    .select('started_at, meso(id,name), target:session_exercise!inner(exercise_id), exercises:session_exercise(exercise_id,sets:logged_set(id,logged_at,is_drop_set,segments:set_segment(weight,reps)))')
+    .eq('user_id', userId).eq('status', 'completed').eq('is_deload', false)
+    .eq('target.exercise_id', exerciseId).order('started_at')
+  if (mesoId) query = query.eq('meso_id', mesoId)
+  const { data, error } = await query
+  if (error) throw error
+  return (data ?? []) as unknown as import('../features/history/restMetrics').RestSession[]
+}
