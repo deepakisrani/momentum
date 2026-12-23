@@ -90,6 +90,7 @@ export interface LoggedSetRow {
   session_exercise_id: string
   set_index: number
   is_drop_set: boolean
+  logged_at: string | null
 }
 
 export interface SetSegmentRow {
